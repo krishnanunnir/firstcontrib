@@ -32,8 +32,13 @@ const ISSUE_FIELDS = `
     }
   }`;
 
-// GitHub's GraphQL resource limits reject ~50 repos × 30 issues in one query, so ask for 25 repos at a time, in parallel.
-const CHUNK = 25;
+// GitHub's GraphQL resource limits reject ~50 repos × 30 issues in one query; 10 repos per query, in parallel, measured fastest (~2s).
+const CHUNK = 10;
+
+// The starred list costs ~2.5s and rarely changes, so changing filters reuses it for a while.
+// shortcut: in-memory and per process, cleared at 1000 users; move to a shared cache if this runs on several instances.
+const STARRED_TTL = 10 * 60_000;
+const starredCache = new Map();
 
 const clientError = (status, message) => Object.assign(new Error(message), { status, expose: true });
 const rateLimited = () => clientError(429, 'GitHub is rate limiting us. Try again in a few minutes.');
@@ -51,13 +56,24 @@ async function graphql(token, query, variables) {
   return body;
 }
 
-export async function findIssues({ username, days, beginnerOnly, token }) {
-  const since = new Date(Date.now() - days * 86_400_000);
+async function starredRepos(token, username) {
+  const key = username.toLowerCase();
+  const hit = starredCache.get(key);
+  if (hit && Date.now() - hit.at < STARRED_TTL) return hit.repos;
+
   const { data, errors } = await graphql(token, STARRED_QUERY, { login: username });
   if (errors?.some((e) => e.type === 'NOT_FOUND')) throw clientError(404, `There's no GitHub user called “${username}”.`);
   if (!data?.user) throw new Error(`GitHub GraphQL error: ${JSON.stringify(errors)}`);
+  const repos = data.user.starredRepositories.nodes;
+  if (starredCache.size >= 1000) starredCache.clear();
+  starredCache.set(key, { at: Date.now(), repos });
+  return repos;
+}
 
-  const starred = data.user.starredRepositories.nodes.filter((repo) => !repo.isArchived);
+export async function findIssues({ username, days, beginnerOnly, token }) {
+  const since = new Date(Date.now() - days * 86_400_000);
+  const allStarred = await starredRepos(token, username);
+  const starred = allStarred.filter((repo) => !repo.isArchived);
   const chunks = [];
   for (let i = 0; i < starred.length; i += CHUNK) chunks.push(starred.slice(i, i + CHUNK));
   const pages = await Promise.all(
@@ -68,7 +84,7 @@ export async function findIssues({ username, days, beginnerOnly, token }) {
   );
   // Partial errors (a repo that went private, a resource limit) leave nulls; keep whatever did come back.
   const repos = pages.flatMap((page) => Object.values(page.data ?? {}));
-  return { starred: data.user.starredRepositories.nodes.length, issues: toIssues(repos, since, beginnerOnly) };
+  return { starred: allStarred.length, issues: toIssues(repos, since, beginnerOnly) };
 }
 
 // `since` in the issues query matches issues *updated* since then; keep only the ones *opened* since then.

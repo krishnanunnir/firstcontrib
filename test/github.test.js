@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { toIssues } from '../src/github.js';
+import { findIssues, toIssues } from '../src/github.js';
 
 const issue = (title, createdAt, labels = []) => ({
   title,
@@ -31,4 +31,22 @@ test('beginner filter matches labels case-insensitively', () => {
   const issues = toIssues(repos, since, true);
   assert.deepEqual(issues.map((i) => i.title), ['new']);
   assert.equal(issues[0].beginner, true);
+});
+
+test('reuses the starred list across searches and splits repos into chunks of 10', async (t) => {
+  const starred = Array.from({ length: 23 }, (_, i) => ({ name: `r${i}`, owner: { login: 'o' }, isArchived: false }));
+  const bodies = [];
+  t.mock.method(globalThis, 'fetch', async (_url, { body }) => {
+    const { query } = JSON.parse(body);
+    bodies.push(query);
+    const data = query.includes('starredRepositories')
+      ? { user: { starredRepositories: { nodes: starred } } }
+      : Object.fromEntries((query.match(/r\d+: repository/g) ?? []).map((_, i) => [`r${i}`, { nameWithOwner: 'o/x', issues: { nodes: [] } }]));
+    return new Response(JSON.stringify({ data }));
+  });
+  const args = { username: 'Cache-Test', days: 7, beginnerOnly: false, token: 't' };
+  assert.equal((await findIssues(args)).starred, 23);
+  await findIssues({ ...args, username: 'cache-test', days: 30 });
+  assert.equal(bodies.filter((q) => q.includes('starredRepositories')).length, 1);
+  assert.equal(bodies.filter((q) => q.includes('repository(')).length, 6); // 3 chunks per search
 });

@@ -55,12 +55,21 @@ function renderIssue(issue) {
 
 async function search(params) {
   const days = params.get('days');
-  results.replaceChildren(...Array.from({ length: 3 }, () => el('div', 'skeleton')));
+  // A newer search cancels this one, so a slow old response can never overwrite newer results.
+  inFlight?.abort();
+  const controller = (inFlight = new AbortController());
+  const button = form.querySelector('button');
+  button.textContent = 'Searching…';
+  form.setAttribute('aria-busy', 'true');
   results.setAttribute('aria-busy', 'true');
+  results.replaceChildren(
+    el('p', 'summary', `Checking recent issues in ${params.get('username')}’s starred repositories. This takes a few seconds.`),
+    ...Array.from({ length: 3 }, () => el('div', 'skeleton')),
+  );
   try {
-    const res = await fetch(`/api/issues?${params}`);
+    const res = await fetch(`/api/issues?${params}`, { signal: controller.signal });
     const data = await res.json();
-    if (!res.ok) return message('Something went wrong', data.error);
+    if (!res.ok) return message(res.status === 404 ? 'User not found' : 'Something went wrong', data.error);
     if (data.starred === 0) {
       return message(`${params.get('username')} hasn’t starred any repositories`, 'Star a few projects you like on GitHub, then come back. Your stars decide what shows up here.');
     }
@@ -79,18 +88,30 @@ async function search(params) {
     const list = el('ol', 'issues');
     list.append(...data.issues.map(renderIssue));
     results.replaceChildren(summary, list);
-  } catch {
-    message('Couldn’t connect', 'Check your connection and try again.');
+  } catch (err) {
+    if (err.name !== 'AbortError') message('Couldn’t connect', 'Check your connection and try again.');
   } finally {
-    results.removeAttribute('aria-busy');
+    if (inFlight === controller) {
+      button.textContent = 'Find issues';
+      form.removeAttribute('aria-busy');
+      results.removeAttribute('aria-busy');
+    }
   }
 }
+let inFlight;
 
 form.addEventListener('submit', (event) => {
   event.preventDefault();
   const params = new URLSearchParams(new FormData(form));
   history.pushState(null, '', `?${params}`);
   search(params);
+  // On small screens the results start below the fold; bring them into view so the search visibly starts.
+  if (results.getBoundingClientRect().top > innerHeight * 0.8) results.scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
+
+// Changing the range or the beginner toggle searches again straight away once there's a username.
+form.addEventListener('change', (event) => {
+  if (event.target.name !== 'username' && form.username.checkValidity()) form.requestSubmit();
 });
 
 // Results are shareable: restore the form from the URL and search straight away.
