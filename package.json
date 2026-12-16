@@ -1,18 +1,17 @@
 {
   "name": "firstcontrib",
   "version": "2.0.0",
-  "description": "Find fresh open issues in the GitHub repositories you've starred.",
+  "description": "Find fresh open issues in the GitHub repositories you've starred. A static site, served on GitHub Pages.",
   "type": "module",
   "private": true,
   "license": "MPL-2.0",
   "author": "Krishnanunni R",
   "repository": "github:krishnanunnir/firstcontrib",
   "engines": {
-    "node": ">=22.9"
+    "node": ">=22"
   },
   "scripts": {
-    "start": "node --env-file-if-exists=.env server.js",
-    "dev": "node --env-file-if-exists=.env --watch server.js",
+    "start": "npx --yes serve -l 3000 .",
     "test": "node --test"
   }
 }

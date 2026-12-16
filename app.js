@@ -1,3 +1,5 @@
+import { findIssues, SearchError } from './github.js';
+
 const form = document.getElementById('search');
 const results = document.getElementById('results');
 const tpl = document.getElementById('issue-tpl');
@@ -67,9 +69,12 @@ async function search(params) {
     ...Array.from({ length: 3 }, () => el('div', 'skeleton')),
   );
   try {
-    const res = await fetch(`/api/issues?${params}`, { signal: controller.signal });
-    const data = await res.json();
-    if (!res.ok) return message(res.status === 404 ? 'User not found' : 'Something went wrong', data.error);
+    const data = await findIssues({
+      username: params.get('username'),
+      days: Number(days),
+      beginnerOnly: params.get('beginner') === '1',
+      signal: controller.signal,
+    });
     if (data.starred === 0) {
       return message(`${params.get('username')} hasn’t starred any repositories`, 'Star a few projects you like on GitHub, then come back. Your stars decide what shows up here.');
     }
@@ -79,17 +84,18 @@ async function search(params) {
         `Nothing new across ${data.starred} starred repositories. Try a longer time range${params.get('beginner') ? ' or include all issues' : ''}.`,
       );
     }
-    const repos = new Set(data.issues.map((i) => i.repo)).size;
     const summary = el('p', 'summary');
     summary.append(
-      el('strong', '', `${data.issues.length} open issue${data.issues.length === 1 ? '' : 's'}`),
-      ` across ${repos} repo${repos === 1 ? '' : 's'}, opened in the past ${RANGE_NAMES[days]}`,
+      el('strong', '', `${data.total.toLocaleString()} open issue${data.total === 1 ? '' : 's'}`),
+      ` from the past ${RANGE_NAMES[days]} across your ${data.starred} starred repos`,
+      data.total > data.issues.length ? `, showing the newest ${data.issues.length}` : '',
     );
     const list = el('ol', 'issues');
     list.append(...data.issues.map(renderIssue));
     results.replaceChildren(summary, list);
   } catch (err) {
-    if (err.name !== 'AbortError') message('Couldn’t connect', 'Check your connection and try again.');
+    if (err instanceof SearchError) message(err.title, err.message);
+    else if (err.name !== 'AbortError') message('Couldn’t reach GitHub', 'Check your connection and try again.');
   } finally {
     if (inFlight === controller) {
       button.textContent = 'Find issues';

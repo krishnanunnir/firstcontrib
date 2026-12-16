@@ -1,52 +1,47 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findIssues, toIssues } from '../src/github.js';
+import { findIssues, toIssues, SearchError } from '../github.js';
 
-const issue = (title, createdAt, labels = []) => ({
+const item = (title, labels = [], body = '') => ({
   title,
-  url: `https://github.com/x/${title}`,
-  createdAt,
-  bodyText: '  Some\n\n  body  ',
-  comments: { totalCount: 2 },
-  labels: { nodes: labels.map((name) => ({ name, color: '7057ff' })) },
+  html_url: `https://github.com/a/one/issues/${title}`,
+  repository_url: 'https://api.github.com/repos/a/one',
+  created_at: '2026-03-02T00:00:00Z',
+  comments: 2,
+  body,
+  labels: labels.map((name) => ({ id: 1, name, color: '7057ff' })),
 });
 
-const repos = [
-  { nameWithOwner: 'a/one', issues: { nodes: [issue('old', '2026-01-01T00:00:00Z'), issue('new', '2026-03-02T00:00:00Z', ['Good First Issue'])] } },
-  { nameWithOwner: 'b/two', issues: { nodes: [issue('mid', '2026-03-01T00:00:00Z', ['bug'])] } },
-  null, // a repo GitHub could not return
-  { nameWithOwner: 'c/partial', issues: { nodes: [null] } }, // an issue cut off by a resource limit
-];
-const since = new Date('2026-02-01T00:00:00Z');
-
-test('keeps issues opened since the cutoff, newest first, skipping nulls from partial responses', () => {
-  const issues = toIssues(repos, since, false);
-  assert.deepEqual(issues.map((i) => i.title), ['new', 'mid']);
-  assert.equal(issues[0].repo, 'a/one');
-  assert.equal(issues[0].excerpt, 'Some body');
-  assert.equal(issues[0].comments, 2);
+test('maps search results and cleans Markdown out of the excerpt', () => {
+  const [issue] = toIssues([item('t', ['Good First Issue'], '<!-- tmpl -->\n## Steps\n- [ ] **Click** [here](https://x.y) `now`\n![img](a.png)')]);
+  assert.equal(issue.repo, 'a/one');
+  assert.equal(issue.beginner, true);
+  assert.equal(issue.comments, 2);
+  assert.deepEqual(issue.labels, [{ name: 'Good First Issue', color: '7057ff' }]);
+  assert.equal(issue.excerpt, 'Steps Click here now');
 });
 
-test('beginner filter matches labels case-insensitively', () => {
-  const issues = toIssues(repos, since, true);
-  assert.deepEqual(issues.map((i) => i.title), ['new']);
-  assert.equal(issues[0].beginner, true);
-});
-
-test('reuses the starred list across searches and splits repos into chunks of 10', async (t) => {
-  const starred = Array.from({ length: 23 }, (_, i) => ({ name: `r${i}`, owner: { login: 'o' }, isArchived: false }));
-  const bodies = [];
-  t.mock.method(globalThis, 'fetch', async (_url, { body }) => {
-    const { query } = JSON.parse(body);
-    bodies.push(query);
-    const data = query.includes('starredRepositories')
-      ? { user: { starredRepositories: { nodes: starred } } }
-      : Object.fromEntries((query.match(/r\d+: repository/g) ?? []).map((_, i) => [`r${i}`, { nameWithOwner: 'o/x', issues: { nodes: [] } }]));
-    return new Response(JSON.stringify({ data }));
+test('searches all unarchived starred repos at once and reuses the starred list', async (t) => {
+  const urls = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    urls.push(url);
+    const body = url.includes('/starred')
+      ? [{ full_name: 'a/one', archived: false }, { full_name: 'b/old', archived: true }]
+      : { total_count: 1, items: [item('t')] };
+    return new Response(JSON.stringify(body));
   });
-  const args = { username: 'Cache-Test', days: 7, beginnerOnly: false, token: 't' };
-  assert.equal((await findIssues(args)).starred, 23);
-  await findIssues({ ...args, username: 'cache-test', days: 30 });
-  assert.equal(bodies.filter((q) => q.includes('starredRepositories')).length, 1);
-  assert.equal(bodies.filter((q) => q.includes('repository(')).length, 6); // 3 chunks per search
+  const first = await findIssues({ username: 'Cache-Test', days: 7, beginnerOnly: true });
+  await findIssues({ username: 'cache-test', days: 30, beginnerOnly: false });
+
+  assert.deepEqual(first, { starred: 2, total: 1, issues: toIssues([item('t')]) });
+  assert.equal(urls.filter((u) => u.includes('/starred')).length, 1);
+  const q = new URL(urls[1]).searchParams.get('q');
+  assert.match(q, /is:issue is:open created:>=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ label:"good first issue",/);
+  assert.match(q, /repo:a\/one$/);
+});
+
+test('unknown users and bad usernames give readable errors', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => new Response('{}', { status: 404 }));
+  await assert.rejects(findIssues({ username: 'nobody-here', days: 7 }), (e) => e instanceof SearchError && /no GitHub user/.test(e.message));
+  await assert.rejects(findIssues({ username: 'bad..name', days: 7 }), SearchError);
 });

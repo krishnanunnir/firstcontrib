@@ -2,43 +2,41 @@
 
 **Find your next open source contribution in the projects you already care about.**
 
+👉 **[bizzaretor.com/firstcontrib](https://bizzaretor.com/firstcontrib/)**
+
 Finding a good issue to work on is the hardest part of contributing to open source. firstcontrib looks at the repositories a GitHub user has starred and lists their freshest open issues, newest first. Flip on **Beginner-friendly only** to see just the issues labelled `good first issue`, `first-timers-only` and similar.
 
-Every search is a link you can share: `/?username=octocat&days=30&beginner=1`.
-
-## Run it
-
-You need Node.js 22.9 or newer and a GitHub token. A [fine-grained token](https://github.com/settings/personal-access-tokens) with no extra permissions is enough, because it only reads public data.
-
-```sh
-cp .env.example .env    # then paste your token into GITHUB_TOKEN
-npm start               # http://localhost:3000
-```
-
-There is nothing to install: the app has zero dependencies.
-
-| Command       | What it does                       |
-| ------------- | ---------------------------------- |
-| `npm start`   | Start the server                   |
-| `npm run dev` | Start it and restart on changes    |
-| `npm test`    | Run the tests (`node --test`)      |
+Every search is a link you can share: `?username=octocat&days=30&beginner=1`.
 
 ## How it works
 
+It's a static site with no server, no build step and no dependencies. The browser talks to GitHub's public API directly:
+
+1. `GET /users/{username}/starred` fetches the user's 100 most recently starred repositories (kept for the rest of the visit).
+2. One `GET /search/issues` call finds the open issues created in the chosen range across all of them, newest first, with an optional `label:` filter for beginner-friendly issues.
+
+No token is needed, so each visitor uses their own GitHub allowance: 60 requests an hour and 10 searches a minute. Large result sets show the newest 100.
+
 ```
-public/        the page: index.html, style.css, app.js (no build step)
-server.js      serves the page and GET /api/issues
-src/github.js  queries GitHub's GraphQL API
-test/          node:test tests
+index.html   the page
+style.css    the design
+app.js       form, URL state and rendering
+github.js    the two GitHub API calls and the result mapping
+test/        node:test tests
 ```
 
-1. The page calls `/api/issues?username=…&days=…&beginner=1`.
-2. The server fetches the user's 100 most recently starred repositories, skips archived ones, then asks GitHub for their recent open issues 25 repositories per query, in parallel. (One big query trips GitHub's GraphQL resource limits.)
-3. Issues opened within the chosen range are sorted newest first and sent back as JSON. The page renders them with real label colors, a short excerpt and the comment count. An issue with no comments yet is often still up for grabs.
+## Run it locally
+
+```sh
+npm start   # serves the folder at http://localhost:3000
+npm test    # needs Node.js 22+
+```
+
+Any static file server works: the page is plain HTML, CSS and ES modules.
 
 ## Deploy
 
-Any host that runs Node works (Render, Railway, Fly.io, a VPS). Set `GITHUB_TOKEN` (and optionally `PORT`) and run `npm start`.
+GitHub Pages serves the `master` branch as is. Push to `master` and the site updates.
 
 ## Contributing
 
