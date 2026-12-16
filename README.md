@@ -1,25 +1,49 @@
-# Opensource Contrib First Search
-[![MIT license](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/krishnanunnir/server_monitor_bot/blob/master/LICENSE)
-[![Open Source Love svg1](https://badges.frapsoft.com/os/v1/open-source.svg?v=103)](https://github.com/ellerbrock/open-source-badges/)
+# firstcontrib
 
-When I first tried contributing to open source it was very difficult finding relevant issues that I would actually enjoy contributing to, In the spirit of open-source, I thought I should make this process a bit simpler for other people who are on the same boat. So I made a website to do this.
+**Find your next open source contribution in the projects you already care about.**
 
-Also a commandline tool for this will be coming soon!!
+Finding a good issue to work on is the hardest part of contributing to open source. firstcontrib looks at the repositories a GitHub user has starred and lists their freshest open issues, newest first. Flip on **Beginner-friendly only** to see just the issues labelled `good first issue`, `first-timers-only` and similar.
 
-## Running your local build
+Every search is a link you can share: `/?username=octocat&days=30&beginner=1`.
 
-Add environment variables in .env file for
-1. TOKEN - which should be set to the personal access token from github
-2. PORT - which should be the port where you want to set your server.
+## Run it
 
-## Installing dependancies
+You need Node.js 22.9 or newer and a GitHub token. A [fine-grained token](https://github.com/settings/personal-access-tokens) with no extra permissions is enough, because it only reads public data.
 
-```npm install```
+```sh
+cp .env.example .env    # then paste your token into GITHUB_TOKEN
+npm start               # http://localhost:3000
+```
 
-## Todo
+There is nothing to install: the app has zero dependencies.
 
-- [x] Repo name is not being displayed(high-priority).  
-- [x] Add star repo button in the site.  
-- [x] Add labels to show beginner friendly issues
-- [ ] Implement command line tool for the product.
+| Command       | What it does                       |
+| ------------- | ---------------------------------- |
+| `npm start`   | Start the server                   |
+| `npm run dev` | Start it and restart on changes    |
+| `npm test`    | Run the tests (`node --test`)      |
 
+## How it works
+
+```
+public/        the page: index.html, style.css, app.js (no build step)
+server.js      serves the page and GET /api/issues
+src/github.js  queries GitHub's GraphQL API
+test/          node:test tests
+```
+
+1. The page calls `/api/issues?username=…&days=…&beginner=1`.
+2. The server fetches the user's 100 most recently starred repositories, skips archived ones, then asks GitHub for their recent open issues 25 repositories per query, in parallel. (One big query trips GitHub's GraphQL resource limits.)
+3. Issues opened within the chosen range are sorted newest first and sent back as JSON. The page renders them with real label colors, a short excerpt and the comment count. An issue with no comments yet is often still up for grabs.
+
+## Deploy
+
+Any host that runs Node works (Render, Railway, Fly.io, a VPS). Set `GITHUB_TOKEN` (and optionally `PORT`) and run `npm start`.
+
+## Contributing
+
+Issues and pull requests are welcome. Run `npm test` before you open a PR.
+
+## License
+
+[Mozilla Public License 2.0](LICENSE)

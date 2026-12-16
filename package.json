@@ -1,27 +1,18 @@
 {
-  "name": "repo_tracker_daemon",
-  "version": "1.0.0",
-  "description": "Keep track of issues in repos you want to contribute to.",
-  "main": "index.js",
+  "name": "firstcontrib",
+  "version": "2.0.0",
+  "description": "Find fresh open issues in the GitHub repositories you've starred.",
+  "type": "module",
+  "private": true,
+  "license": "MPL-2.0",
+  "author": "Krishnanunni R",
+  "repository": "github:krishnanunnir/firstcontrib",
   "engines": {
-    "node": "13.5.0"
+    "node": ">=22.9"
   },
   "scripts": {
-    "start": "node index.js",
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "debug": "nodemon index.js"
-  },
-  "author": "Krishnanunni R <krishnanunnir97@gmail.com>",
-  "license": "ISC",
-  "dependencies": {
-    "body-parser": "^1.19.0",
-    "dotenv": "^8.2.0",
-    "ejs": "^3.1.3",
-    "express": "^4.17.1",
-    "markdown-it": "^11.0.0",
-    "node-fetch": "^2.6.1"
-  },
-  "devDependencies": {
-    "nodemon": "^2.0.4"
+    "start": "node --env-file-if-exists=.env server.js",
+    "dev": "node --env-file-if-exists=.env --watch server.js",
+    "test": "node --test"
   }
 }
