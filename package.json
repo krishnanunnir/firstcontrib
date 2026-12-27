@@ -7,11 +7,15 @@
   "license": "MPL-2.0",
   "author": "Krishnanunni R",
   "repository": "github:krishnanunnir/firstcontrib",
+  "bin": {
+    "firstcontrib": "./bin/firstcontrib.js"
+  },
   "engines": {
     "node": ">=22"
   },
   "scripts": {
     "start": "npx --yes serve -l 3000 .",
+    "cli": "node bin/firstcontrib.js",
     "test": "node --test"
   }
 }

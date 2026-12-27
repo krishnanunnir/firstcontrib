@@ -45,3 +45,18 @@ test('unknown users and bad usernames give readable errors', async (t) => {
   await assert.rejects(findIssues({ username: 'nobody-here', days: 7 }), (e) => e instanceof SearchError && /no GitHub user/.test(e.message));
   await assert.rejects(findIssues({ username: 'bad..name', days: 7 }), SearchError);
 });
+
+test('anonymous requests keep the browser-safe headers and tokens travel only in Authorization', async (t) => {
+  const seen = [];
+  t.mock.method(globalThis, 'fetch', async (url, init = {}) => {
+    seen.push({ url, headers: init.headers });
+    const body = url.includes('/starred') ? [{ full_name: 'a/one', archived: false }] : { total_count: 0, items: [] };
+    return new Response(JSON.stringify(body));
+  });
+  await findIssues({ username: 'Header-Anon-Test', days: 7 });
+  await findIssues({ username: 'Header-Auth-Test', days: 7, token: 'ghp_fake_header_token' });
+  assert.deepEqual(seen[0].headers, { accept: 'application/vnd.github+json' });
+  assert.equal(seen[2].headers.authorization, 'Bearer ghp_fake_header_token');
+  assert.equal(seen[2].headers['x-github-api-version'], '2022-11-28');
+  assert.ok(seen.slice(2).every(({ url, headers }) => !url.includes(headers.authorization.slice(7)) && headers.authorization === 'Bearer ghp_fake_header_token'));
+});
